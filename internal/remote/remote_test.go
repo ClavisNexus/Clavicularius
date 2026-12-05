@@ -13,8 +13,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"clavicularius/internal/durable"
 )
 
 func TestInitOnce(t *testing.T) {
@@ -41,6 +44,43 @@ func TestInitOnce(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("key overwritten")
 	}
+}
+
+func TestWritesAreSynced(t *testing.T) {
+	var synced []string
+	durable.Synced = func(name string) { synced = append(synced, name) }
+	t.Cleanup(func() { durable.Synced = nil })
+	expect := func(step string, want ...string) {
+		t.Helper()
+		if !slices.Equal(synced, want) {
+			t.Fatalf("%s synced %q, want %q", step, synced, want)
+		}
+		synced = nil
+	}
+
+	home := filepath.Join(t.TempDir(), "home")
+	if _, code := Init(home); code != "" {
+		t.Fatal(code)
+	}
+	expect("init", filepath.Dir(home), filepath.Join(home, "server.key"), home, filepath.Join(home, "server.crt"), home)
+
+	callers := filepath.Join(home, "callers")
+	if code := AddCaller(home, "lab", leafPEM(t)); code != "" {
+		t.Fatal(code)
+	}
+	expect("caller add", home, filepath.Join(callers, "lab.crt"), callers)
+
+	if code := RemoveCaller(home, "lab"); code != "" {
+		t.Fatal(code)
+	}
+	expect("caller remove", callers)
+
+	out := t.TempDir()
+	keyPath, certPath := filepath.Join(out, "caller.json"), filepath.Join(out, "caller.crt")
+	if code := CreateCallerKey(keyPath, certPath, []byte("correct horse")); code != "" {
+		t.Fatal(code)
+	}
+	expect("caller-key", keyPath, out, certPath, out)
 }
 
 func TestListenRejects(t *testing.T) {

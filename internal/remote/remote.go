@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"clavicularius/internal/durable"
 	"clavicularius/internal/keyfile"
 	"clavicularius/internal/protocol"
 )
@@ -154,7 +155,9 @@ func AddCaller(home, name string, pemBytes []byte) string {
 	return writeNew(filepath.Join(dir, name+".crt"), pemBytes)
 }
 
-// RemoveCaller deletes callers/<name>.crt. A symlink is left in place.
+// RemoveCaller deletes callers/<name>.crt. A symlink is left in place. The directory is synced after the
+// removal, so a removed caller does not come back after a power loss. When only that sync fails, the answer
+// is command_failed and the file is already gone.
 func RemoveCaller(home, name string) string {
 	if !nameRE.MatchString(name) {
 		return ErrCallerInvalid
@@ -173,7 +176,7 @@ func RemoveCaller(home, name string) string {
 	if !info.Mode().IsRegular() {
 		return ErrKeyPerms
 	}
-	if err := os.Remove(path); err != nil {
+	if err := durable.Remove(path); err != nil {
 		return ErrCommandFailed
 	}
 	return ""
@@ -566,18 +569,7 @@ func writeNew(path string, body []byte) string {
 	if code := absent(path); code != "" {
 		return code
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return ErrCommandFailed
-	}
-	_, werr := f.Write(body)
-	cerr := f.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(path)
-		return ErrCommandFailed
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = os.Remove(path)
+	if err := durable.WriteNew(path, body); err != nil {
 		return ErrCommandFailed
 	}
 	return ""
@@ -599,7 +591,7 @@ func parentReady(path string) string {
 }
 
 func tightenDir(path string) string {
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	if err := durable.MkdirAll(path, 0o700); err != nil {
 		return ErrCommandFailed
 	}
 	info, err := os.Lstat(path)

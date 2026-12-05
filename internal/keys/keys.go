@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"clavicularius/internal/catalog"
+	"clavicularius/internal/durable"
 )
 
 const (
@@ -100,9 +101,10 @@ func IDsOnDisk(home string) (map[string]struct{}, string) {
 	return out, ""
 }
 
-// Generate creates the key described by entry. An existing file is left unchanged.
+// Generate creates the key described by entry. An existing file is left unchanged. The key file and its
+// directory are synced before Generate returns.
 func Generate(home string, entry catalog.Entry) string {
-	if err := os.MkdirAll(Dir(home), 0o700); err != nil {
+	if err := durable.MkdirAll(Dir(home), 0o700); err != nil {
 		return ErrCommandFailed
 	}
 	if err := os.Chmod(Dir(home), 0o700); err != nil {
@@ -129,7 +131,7 @@ func Generate(home string, entry catalog.Entry) string {
 	if err != nil {
 		return ErrCommandFailed
 	}
-	if err := writeNew(path, body); err != nil {
+	if err := durable.WriteNew(path, body); err != nil {
 		wipe(body)
 		return ErrCommandFailed
 	}
@@ -399,24 +401,6 @@ func readKey(path string) ([]byte, string) {
 		return nil, ErrKeyInvalid
 	}
 	return b, ""
-}
-
-func writeNew(path string, body []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(body)
-	cerr := f.Close()
-	if werr != nil {
-		_ = os.Remove(path)
-		return werr
-	}
-	if cerr != nil {
-		_ = os.Remove(path)
-		return cerr
-	}
-	return os.Chmod(path, 0o600)
 }
 
 func wipe(b []byte) {
