@@ -6,12 +6,29 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"clavicularius/internal/catalog"
+	"clavicularius/internal/durable"
 	"clavicularius/internal/keys"
 )
+
+func TestGenerateSyncsTheKeyAndItsDirectory(t *testing.T) {
+	home := t.TempDir()
+	var synced []string
+	durable.Synced = func(name string) { synced = append(synced, name) }
+	t.Cleanup(func() { durable.Synced = nil })
+	if code := keys.Generate(home, catalog.Entry{ID: "root", Alg: catalog.AlgES256, Kid: "root"}); code != "" {
+		t.Fatal(code)
+	}
+	// keys/ is new, so home is synced first; then the key file, then keys/.
+	dir := keys.Dir(home)
+	if want := []string{home, filepath.Join(dir, "root.json"), dir}; !slices.Equal(synced, want) {
+		t.Fatalf("synced %q, want %q", synced, want)
+	}
+}
 
 func TestES256SignIsRawAndRoundTrips(t *testing.T) {
 	home := t.TempDir()

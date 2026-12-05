@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"clavicularius/internal/durable"
 )
 
 const (
@@ -153,8 +155,9 @@ func indexEntries(cat Catalog) map[string]Entry {
 	return out
 }
 
-// Write atomically replaces path with cat and sets mode 0600.
-// A symbolic link is refused and left in place.
+// Write atomically replaces path with cat and sets mode 0600. The new catalog is on the disk before Write
+// returns. A symbolic link is refused and left in place. When only syncing the directory after the rename
+// fails, the answer is command_failed and path already holds cat.
 func Write(path string, cat Catalog) string {
 	body, err := json.Marshal(cat)
 	if err != nil {
@@ -162,7 +165,7 @@ func Write(path string, cat Catalog) string {
 	}
 	body = append(body, '\n')
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := durable.MkdirAll(dir, 0o700); err != nil {
 		return ErrCommandFailed
 	}
 	info, err := os.Lstat(path)
@@ -174,23 +177,7 @@ func Write(path string, cat Catalog) string {
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return ErrCommandFailed
 	}
-	f, err := os.CreateTemp(dir, ".catalog-*.tmp")
-	if err != nil {
-		return ErrCommandFailed
-	}
-	tmp := f.Name()
-	_, werr := f.Write(body)
-	cerr := f.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return ErrCommandFailed
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return ErrCommandFailed
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := durable.Replace(path, body, ".catalog-*.tmp"); err != nil {
 		return ErrCommandFailed
 	}
 	return ""

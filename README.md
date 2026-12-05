@@ -38,6 +38,8 @@ A catalog line has `id`, `alg`, and `export_private`.
 
 Modes wider than `0600`, and symbolic links, are refused.
 
+A command answers after what it wrote is on the disk. Each file is synced before it is closed, and its directory after a file in it is created, replaced or removed. On macOS the sync is `F_FULLFSYNC`. On Windows a directory is not synced.
+
 ## Generate
 
 Run this at a terminal on the machine that holds the keys:
